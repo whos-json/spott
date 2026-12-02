@@ -67,6 +67,8 @@ const strip = s => (s || '').replace(/<[^>]+>/g, ' ')
   })
   .replace(/\s+/g, ' ').trim();
 const norm = t => t.toLowerCase().replace(/[‘’ʼ]/g, "'");
+// GitHub issue bodies are markdown: drop headings, checkboxes, emphasis and code fences so the snippet reads as prose.
+const mdText = s => strip((s || '').replace(/^#{1,6}\s+/gm, '').replace(/^\s*[-*]\s+\[[ xX]\]\s*/gm, '').replace(/```[\s\S]*?```/g, ' ').replace(/[*_`>]+/g, ''));
 const hasPain = t => PAIN.some(p => norm(t).includes(p));
 // The sentence around the first pain phrase, so a long comment reads as a headline.
 function excerpt(t, len = 180) {
@@ -97,6 +99,7 @@ console.assert(strip('&#99999999; &#38;lt;') === '&#99999999; &lt;');
 console.assert(excerpt('short: is there an app for x') === 'short: is there an app for x');
 console.assert(excerpt('x '.repeat(60) + 'I wish there was a thing').startsWith('…') && excerpt('x '.repeat(60) + 'I wish there was a thing').includes('I wish there was'));
 console.assert(strip('a<p>b &#x27;c&#x27; &amp; d') === "a b 'c' & d");
+console.assert(mdText('### The problem\n- [x] I searched\n**Bold** `code`') === 'The problem I searched Bold code');
 
 // ---------- sources: each calls add() with items as they arrive ----------
 const SOURCES = {
@@ -118,7 +121,7 @@ const SOURCES = {
     if (watch.status === 'fulfilled') { if (pain.status === 'rejected') throw pain.reason; return; }
 
     // Reddit 403s some networks. Arctic Shift mirrors it keylessly, but only per subreddit and with scores captured at ingest.
-    if (run === loadRun) redditNote = `Reddit returned ${watch.reason.message}, so it comes from the Arctic Shift mirror: watch list only, low scores.`;
+    if (run === loadRun) redditNote = `Reddit is unreachable here (${watch.reason.message}), so it comes from the Arctic Shift mirror: watch list only, low scores.`;
     const url = s => `https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=${encodeURIComponent(s)}&after=7d&limit=100&sort=desc&fields=id,title,score,num_comments,created_utc,subreddit,selftext`;
     const fetchSub = async s => add(((await getJSON(url(s))).data || []).map(post));
     const failed = [];
@@ -184,7 +187,7 @@ const SOURCES = {
       getJSON(`${api}issues?q=${encodeURIComponent(`is:issue is:open created:>${d} label:enhancement,"feature request"`)}&sort=reactions&order=desc&per_page=60`)
         .then(j => add(j.items.map(i => ({
           id: 'gi' + i.id, src: 'github', group: 'gh-issue', where: i.repository_url.split('/').slice(-2).join('/'), title: i.title,
-          url: i.html_url, avatar: i.user?.avatar_url, ts: Date.parse(i.created_at) / 1000, snip: strip(i.body).slice(0, 300),
+          url: i.html_url, avatar: i.user?.avatar_url, ts: Date.parse(i.created_at) / 1000, snip: mdText(i.body).slice(0, 300),
           points: i.reactions?.total_count || 0, comments: i.comments || 0,
           stats: [`${i.reactions?.total_count || 0} reactions`, `${i.comments || 0} comments`], hint: 'problem',
         })))),
